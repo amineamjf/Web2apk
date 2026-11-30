@@ -12227,7 +12227,7 @@ html body.v176-hide-prev.v176-hide-prev #entryPage .entry-previous-box{display:n
    Bouton « Vérifier les mises à jour » dans le menu de la tournée. */
 (function(){
   var busy=false;
-  var BUILD_CODE='V426-NOAUTOMOVE-2026-11-27'; // change ce texte à chaque nouvelle version envoyée, pour vérifier visuellement qu'elle est bien chargée
+  var BUILD_CODE='V427-PHOTOS-2026-11-30'; // change ce texte à chaque nouvelle version envoyée, pour vérifier visuellement qu'elle est bien chargée
   function say(m,t){ try{ showToast(m,t||'info'); }catch(_){ } }
   window.v210CheckUpdate=function(){
     if(busy) return;
@@ -15102,6 +15102,88 @@ window.openCarte=openCarte;window.closeCarte=closeCarte;window.SmartCarte={C:C,p
     if(zip&&zip.parentNode) zip.parentNode.insertBefore(b,zip.nextSibling); else box.appendChild(b);
   }
   function init(){ row(); setTimeout(row,800); }
+  if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',init); else init();
+  var _r=window.renderRecordsList; if(typeof _r==='function'){ window.renderRecordsList=function(){ var x=_r.apply(this,arguments); try{row();}catch(_){} return x; }; }
+})();
+</script>
+
+<!-- V427 — « Toutes les photos » : un seul bouton (Relevés → Autres) → ZIP de photos avec bandeau (compteur, contrat, client, adresse) + Index_photos.csv.
+     Ne modifie aucune donnée ; lit seulement m.photo. Choix de la portée : toutes / lues aujourd'hui / tournée en cours / avec anomalie. -->
+<script id="v427-photos">
+(function(){
+  function clean(s){ return String(s==null?'':s).replace(/\s+/g,' ').trim(); }
+  function isPhoto(m){ return !!m && typeof m.photo==='string' && /^data:image\/[^;]+;base64,/.test(m.photo); }
+  function sameDay(m){ try{ return !!m.readAt && new Date(m.readAt).toDateString()===new Date().toDateString(); }catch(_){ return false; } }
+  function curTour(){ try{ var c=Array.isArray(filteredMeters)?filteredMeters[currentIndex]:null; return clean((c&&c.tour)||(typeof tourName!=='undefined'?tourName:'')); }catch(_){ return ''; } }
+  function hasAnom(m){ var a=clean(m.anomaly); return a!==''&&a!=='RAS'&&a!=='Aucune'; }
+  var SCOPES={
+    all:{t:'Toutes les photos',f:function(){return true;}},
+    today:{t:'Lues aujourd’hui',f:sameDay},
+    tour:{t:'Tournée en cours',f:function(m){ var t=curTour(); return !t||clean(m.tour)===t; }},
+    anom:{t:'Avec anomalie',f:hasAnom}
+  };
+  function safe(s){ return String(s||'').replace(/[^a-zA-Z0-9_-]/g,'_').replace(/_+/g,'_').replace(/^_|_$/g,''); }
+  function csvCell(v){ v=String(v==null?'':v); return /[;"\n\r]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v; }
+  var running=false;
+  async function run(scope){
+    if(running) return; running=true;
+    try{
+      try{ saveCurrentInputs(); }catch(_){}
+      if(typeof JSZip==='undefined'){ showToast('Module ZIP indisponible (connexion requise une fois).','warn'); return; }
+      var list=(allMetersData||[]).filter(function(m){ return isPhoto(m)&&SCOPES[scope].f(m); });
+      list.sort(function(a,b){ return (Number.isFinite(a.sortIndex)?a.sortIndex:1e9)-(Number.isFinite(b.sortIndex)?b.sortIndex:1e9); });
+      if(!list.length){ showToast('Aucune photo pour ce choix.','warn'); return; }
+      setBusy(true,'Photos ('+SCOPES[scope].t+')','Préparation de '+list.length+' photo(s)…');
+      var zip=new JSZip(), used={}, rows=['Fichier;Compteur;Contrat;Client;Adresse;Tournée;Type;Ancien index;Nouvel index;Anomalie;Date lecture'], n=0, stamp=!!(window.v295Stamp);
+      for(var i=0;i<list.length;i++){
+        var m=list[i];
+        var base=[safe(m.meter)||('Compteur_'+(i+1)), safe(m.contract||m.contrat)].filter(Boolean).join('_');
+        if(used[base]){ used[base]++; base+='_'+used[base]; } else used[base]=1;
+        var name=base+'.jpg', data=null, opt=null;
+        try{ if(stamp){ var b=await window.v295Stamp(m.photo,m); if(b){ data=b; opt={binary:true}; } } }catch(_){}
+        if(!data){ data=m.photo.split(',')[1]; opt={base64:true}; }
+        zip.file(name,data,opt);
+        rows.push([name,m.meter,m.contract||m.contrat,m.name,m.address,m.tour,m.type,m.prev,m.current,m.anomaly,m.readAt?new Date(m.readAt).toLocaleString('fr-FR'):''].map(csvCell).join(';'));
+        n++;
+        if(i%5===4){ try{ setBusy(true,'Photos ('+SCOPES[scope].t+')',(i+1)+' / '+list.length); }catch(_){} await new Promise(function(r){ setTimeout(r,0); }); }
+      }
+      zip.file('Index_photos.csv','﻿'+rows.join('\r\n'));
+      var blob=await zip.generateAsync({type:'blob',compression:'STORE'});
+      var url=URL.createObjectURL(blob), a=document.createElement('a');
+      a.href=url; a.download='Photos_'+(scope==='all'?'toutes':scope)+'_'+new Date().toISOString().slice(0,10)+'.zip';
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(function(){ URL.revokeObjectURL(url); },60000);
+      showToast(n+' photo(s) exportée(s) avec bandeau.','success');
+    }catch(e){ console.error('v427',e); try{ showToast('Échec de l’export des photos. Réessayez.','warn'); }catch(_){} }
+    finally{ running=false; try{ setBusy(false); }catch(_){} }
+  }
+  function sheet(){
+    var old=document.getElementById('v427Sheet'); if(old) old.remove();
+    var el=document.createElement('div'); el.id='v427Sheet';
+    el.style.cssText='position:fixed;inset:0;z-index:10200;background:rgba(15,23,42,.55);display:flex;align-items:flex-end;justify-content:center;';
+    var cnt={}; Object.keys(SCOPES).forEach(function(k){ cnt[k]=(allMetersData||[]).filter(function(m){ return isPhoto(m)&&SCOPES[k].f(m); }).length; });
+    var h='<div style="width:100%;max-width:480px;background:#fff;color:#111827;border-radius:18px 18px 0 0;padding:16px 14px calc(16px + env(safe-area-inset-bottom,0px));font-family:inherit">'
+      +'<div style="font-weight:900;font-size:16px;margin-bottom:4px">📷 Exporter les photos</div>'
+      +'<div style="font-size:12px;color:#475569;margin-bottom:12px">ZIP : chaque photo porte le compteur, le contrat, le client et l’adresse. Un fichier Index_photos.csv liste tout.</div>';
+    Object.keys(SCOPES).forEach(function(k){
+      h+='<button type="button" data-k="'+k+'" '+(cnt[k]?'':'disabled')+' style="display:flex;justify-content:space-between;width:100%;margin:0 0 8px;padding:13px;border:1.5px solid #d1d5db;border-radius:12px;background:'+(cnt[k]?'#f8fafc':'#f1f5f9')+';font-weight:800;font-size:14px;color:'+(cnt[k]?'#111827':'#94a3b8')+'"><span>'+SCOPES[k].t+'</span><span>'+cnt[k]+'</span></button>';
+    });
+    h+='<button type="button" data-k="" style="width:100%;padding:11px;border:0;border-radius:12px;background:#e2e8f0;font-weight:800;font-size:13px">Fermer</button></div>';
+    el.innerHTML=h; document.body.appendChild(el);
+    el.addEventListener('click',function(ev){
+      var b=ev.target.closest('button'); if(ev.target===el||(b&&b.getAttribute('data-k')==='')){ el.remove(); return; }
+      if(b&&!b.disabled&&b.getAttribute('data-k')){ var k=b.getAttribute('data-k'); el.remove(); run(k); }
+    });
+  }
+  window.v427PhotosSheet=sheet;
+  function row(){
+    var pg=document.getElementById('recordsPage'); if(!pg) return;
+    var box=pg.querySelector('.v288-new'); if(!box||box.querySelector('#v427Row')) return;
+    var b=document.createElement('button'); b.type='button'; b.id='v427Row'; b.className='v288-row';
+    b.innerHTML='<span class="v288-ic"><svg viewBox="0 0 24 24"><rect x="3.5" y="6" width="17" height="13" rx="2.5"/><circle cx="12" cy="12.5" r="3.2"/><path d="M8.5 6l1.2-2h4.6l1.2 2"/></svg></span><span class="v288-row-t"><b>Toutes les photos (ZIP)</b><small>Avec compteur, contrat, client, adresse</small></span><svg class="v288-chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>';
+    b.addEventListener('click',sheet);
+    var z=box.querySelector('#v295Row'); if(z&&z.parentNode) z.parentNode.insertBefore(b,z.nextSibling); else box.appendChild(b);
+  }
+  function init(){ row(); setTimeout(row,900); }
   if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',init); else init();
   var _r=window.renderRecordsList; if(typeof _r==='function'){ window.renderRecordsList=function(){ var x=_r.apply(this,arguments); try{row();}catch(_){} return x; }; }
 })();
