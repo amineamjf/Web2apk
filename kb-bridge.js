@@ -17,12 +17,22 @@
     var d = parse(url);
     if (!d || !d.meter) return;
     if (!ready()) { setTimeout(function () { handle(url); }, 800); return; }
+    // compteur déjà présent dans RV2 : on ouvre directement sa carte de saisie (photo et suite à la main)
+    try {
+      var n = String(d.meter).trim(), c = String(d.contract).trim();
+      for (var j = 0; j < allMetersData.length; j++) {
+        var q = allMetersData[j];
+        if (q && ((String(q.meter).trim() === n && n) || (c && String(q.contract).trim() === c))) {
+          if (typeof goToMeterFromList === 'function') { goToMeterFromList(j); toast('Compteur ' + n + ' ouvert.', 'success'); return; }
+        }
+      }
+    } catch (e) {}
     pending = d;
     try { if (typeof switchTab === 'function') switchTab('entryPage'); } catch (e) {}
     openNewMeterModal();
     setv('newType', d.type === 'ELEC' ? 'ELEC' : 'EAU');
     setv('newMeter', d.meter); setv('newContract', d.contract); setv('newName', d.name); setv('newAddress', d.address); setv('newPrevIndex', d.prev);
-    toast('Compteur reçu de Smart Keyboard : appuyez sur « Ajouter », la caméra s’ouvrira ensuite.', 'success');
+    toast('Compteur reçu de Smart Keyboard : appuyez sur « Ajouter » pour ouvrir sa carte de saisie.', 'success');
   }
   window.addEventListener('kbimport', function () { var u = window.KBPending; window.KBPending = null; if (u) handle(u); });
   // enveloppe unique de l'ajout : après l'ajout, ouverture du compteur puis de la caméra
@@ -39,8 +49,7 @@
             pending = null;
             if (p.lat && p.lon && !allMetersData[idx].gps) { allMetersData[idx].gps = Number(p.lat).toFixed(6) + ', ' + Number(p.lon).toFixed(6); try { persistCurrentMeter(allMetersData[idx]); } catch (e) {} }
             if (typeof closeNewMeterModal === 'function') closeNewMeterModal();
-            goToMeterFromList(idx);
-            setTimeout(function () { try { openMeterCamera(); } catch (e) { toast('Appuyez sur l’icône caméra pour la photo.', 'warn'); } }, 700);
+            goToMeterFromList(idx);   // carte de saisie ouverte; photo et suite à la main
           }
         }
       } catch (e) {}
