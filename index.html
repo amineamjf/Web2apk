@@ -12227,7 +12227,7 @@ html body.v176-hide-prev.v176-hide-prev #entryPage .entry-previous-box{display:n
    Bouton « Vérifier les mises à jour » dans le menu de la tournée. */
 (function(){
   var busy=false;
-  var BUILD_CODE='V427-PHOTOS-2026-11-30'; // change ce texte à chaque nouvelle version envoyée, pour vérifier visuellement qu'elle est bien chargée
+  var BUILD_CODE='V428-PERIODE-2026-12-06'; // change ce texte à chaque nouvelle version envoyée, pour vérifier visuellement qu'elle est bien chargée
   function say(m,t){ try{ showToast(m,t||'info'); }catch(_){ } }
   window.v210CheckUpdate=function(){
     if(busy) return;
@@ -16920,10 +16920,127 @@ if(document.readyState==='complete') setTimeout(init,0); else window.addEventLis
     for(var i=0;i<dated.length;i++){ n=num(row[dated[i].k]); if(n!==null) return n; }
     return pK?num(row[pK]):null;
   }
+  /* ===== V428 — Période intelligente à l'import =====
+     Avant : toute base contenant des lectures déclenchait une question OK/Annuler ; un OK distrait remettait tout à zéro.
+     Maintenant : (1) on lit les dates « Date/Heure Relevé » du fichier ; dernière lecture récente → MÊME période, import tel quel, aucune question ;
+     (2) dernière lecture ancienne (ou pas de date) → fenêtre claire à deux choix, sans choix par défaut ;
+     (3) case « Nouvelle période » explicite dans l'écran d'import ; (4) copie de sécurité automatique avant tout import qui remplace une base déjà relevée. */
+  var PERIOD_DAYS_KEY='SmartRV_PeriodDays';
+  function periodDays(){ try{ var n=Number(localStorage.getItem(PERIOD_DAYS_KEY)); return (isFinite(n)&&n>=1&&n<=60)?Math.round(n):10; }catch(_){ return 10; } }
+  function parseWhen(v){
+    if(v==null||v==='') return null;
+    var t=null;
+    if(v instanceof Date){ t=v.getTime(); }
+    else if(typeof v==='number'||/^\d{4,6}(\.\d+)?$/.test(String(v).trim())){ var n=Number(v); if(n>20000&&n<80000) t=Math.round((n-25569)*86400000); }
+    else{
+      var s=String(v).trim(), m=s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})(?:\D+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
+      if(m) t=new Date(+m[3],+m[2]-1,+m[1],m[4]?+m[4]:12,m[5]?+m[5]:0,m[6]?+m[6]:0).getTime();
+      else{ m=s.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/); if(m) t=new Date(+m[1],+m[2]-1,+m[3],m[4]?+m[4]:12,m[5]?+m[5]:0,0).getTime(); }
+    }
+    if(t==null||!isFinite(t)) return null;
+    var now=Date.now(); if(t<946684800000||t>now+2*86400000) return null; // avant 2000 ou dans le futur : ignoré
+    return t;
+  }
+  function lastReadTime(rows,curK,anoK){
+    if(!rows||!rows.length) return null;
+    var dateK=Object.keys(rows[0]).find(function(h){ return /date.*relev|relev.*date/i.test(String(h)); });
+    if(!dateK) return null;
+    var best=null;
+    for(var i=0;i<rows.length;i++){
+      var r=rows[i];
+      var isRead=(curK&&num(r[curK])!==null)||(anoK&&String(r[anoK]||'').trim()!==''&&String(r[anoK]).trim().toUpperCase()!=='RAS');
+      if(!isRead) continue;
+      var t=parseWhen(r[dateK]); if(t!==null&&(best===null||t>best)) best=t;
+    }
+    return best;
+  }
+  function fr(t){ try{ return new Date(t).toLocaleDateString('fr-FR',{day:'2-digit',month:'2-digit',year:'numeric'}); }catch(_){ return ''; } }
+  function escH(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
+
+  /* copie de sécurité (fichier) avant un import qui remplace une base déjà relevée ; ne bloque jamais l'import */
+  async function safetyCopy(){
+    try{
+      if(!Array.isArray(allMetersData)||!allMetersData.some(function(m){ return m&&(m.current!==''&&m.current!=null); })) return 'none';
+      if(typeof buildFullBackupObject!=='function') return 'nofn';
+      var obj=await buildFullBackupObject();
+      if(!obj||!obj.meters||!obj.meters.length) return 'empty';
+      var blob=new Blob([JSON.stringify(obj)],{type:'application/json'});
+      var d=new Date(), p=function(n){return String(n).padStart(2,'0');};
+      var name='SmartRV_AVANT_IMPORT_'+d.getFullYear()+p(d.getMonth()+1)+p(d.getDate())+'_'+p(d.getHours())+p(d.getMinutes())+'.json';
+      if(window.SmartRVFiles&&window.SmartRVFiles.available&&window.SmartRVFiles.saveBlob){
+        var info=await window.SmartRVFiles.saveBlob(blob,name,{silent:true});
+        return info?'ok':'fail';
+      }
+      return 'web';
+    }catch(e){ console.warn('V428 copie de sécurité :',e); return 'fail'; }
+  }
+
+  /* fenêtre de choix : aucune option présélectionnée, fermeture accidentelle = annulation de l'import */
+  function askPeriod(info){
+    return new Promise(function(resolve){
+      var old=document.getElementById('srpPeriodModal'); if(old) old.remove();
+      var stale=info.age!==null&&info.age>periodDays();
+      var chips='<span class="pm-chip">'+info.reads+' lecture'+(info.reads>1?'s':'')+'</span>'
+        +(info.last!==null?'<span class="pm-chip">Dernière lecture : '+fr(info.last)+(info.age>0?' · il y a '+info.age+' j':' · aujourd’hui')+'</span>':'<span class="pm-chip pm-chip-warn">Aucune date de lecture dans le fichier</span>');
+      var title=stale?'Cette période semble terminée':'Ce fichier contient déjà des lectures';
+      var sub=stale?'La dernière lecture du fichier date de '+fr(info.last)+'. Choisissez comment l’importer.'
+        :(info.last===null?'Le fichier ne permet pas de savoir de quel mois il s’agit. Choisissez comment l’importer.':'Choisissez comment l’importer.');
+      var el=document.createElement('div'); el.id='srpPeriodModal';
+      el.innerHTML='<style>'
+        +'#srpPeriodModal{position:fixed;inset:0;z-index:100001;background:rgba(15,23,42,.62);display:flex;align-items:flex-end;justify-content:center;padding:0;font-family:inherit;-webkit-tap-highlight-color:transparent}'
+        +'#srpPeriodModal .pm-card{width:100%;max-width:460px;background:#fff;color:#0f172a;border-radius:22px 22px 0 0;padding:20px 16px calc(16px + env(safe-area-inset-bottom,0px));box-shadow:0 -12px 40px rgba(2,6,23,.35);max-height:92vh;overflow:auto;animation:pmUp .22s ease-out}'
+        +'@keyframes pmUp{from{transform:translateY(40px);opacity:0}to{transform:none;opacity:1}}'
+        +'#srpPeriodModal .pm-ico{width:46px;height:46px;border-radius:14px;background:#e0f2fe;display:flex;align-items:center;justify-content:center;font-size:24px;margin-bottom:10px}'
+        +'#srpPeriodModal h3{margin:0 0 4px;font-size:19px;font-weight:900;letter-spacing:-.01em}'
+        +'#srpPeriodModal .pm-sub{font-size:13.5px;color:#475569;line-height:1.45;margin-bottom:10px}'
+        +'#srpPeriodModal .pm-chip{display:inline-block;font-size:12px;font-weight:800;background:#f1f5f9;color:#334155;border-radius:999px;padding:5px 10px;margin:0 6px 6px 0}'
+        +'#srpPeriodModal .pm-chip-warn{background:#fef3c7;color:#92400e}'
+        +'#srpPeriodModal .pm-opt{display:block;width:100%;text-align:left;border:2px solid #cbd5e1;background:#fff;border-radius:16px;padding:13px 14px;margin:8px 0 0;color:inherit;font-family:inherit;position:relative}'
+        +'#srpPeriodModal .pm-opt:active{transform:scale(.985)}'
+        +'#srpPeriodModal .pm-opt b{display:block;font-size:15.5px;font-weight:900;margin-bottom:3px}'
+        +'#srpPeriodModal .pm-opt span{display:block;font-size:12.5px;color:#475569;line-height:1.4}'
+        +'#srpPeriodModal .pm-keep{border-color:#16a34a;background:#f0fdf4}'
+        +'#srpPeriodModal .pm-new{border-color:#d97706;background:#fffbeb}'
+        +'#srpPeriodModal .pm-badge{position:absolute;top:-9px;right:12px;background:#0a2a66;color:#fff;font-size:10.5px;font-weight:900;border-radius:999px;padding:3px 9px;letter-spacing:.03em}'
+        +'#srpPeriodModal .pm-cancel{display:block;width:100%;margin-top:12px;background:none;border:0;color:#475569;font-weight:800;font-size:14px;padding:10px;font-family:inherit}'
+        +'</style><div class="pm-card" role="dialog" aria-modal="true">'
+        +'<div class="pm-ico">📅</div><h3>'+escH(title)+'</h3><div class="pm-sub">'+escH(sub)+'</div><div>'+chips+'</div>'
+        +'<button type="button" class="pm-opt pm-keep" data-c="keep">'+(!stale?'<i class="pm-badge" style="font-style:normal">MÊME PÉRIODE</i>':'')+'<b>✅ Continuer la période en cours</b><span>Le fichier est importé tel quel : les '+info.reads+' lecture(s) sont conservées et la tournée continue.</span></button>'
+        +'<button type="button" class="pm-opt pm-new" data-c="new">'+(stale?'<i class="pm-badge" style="font-style:normal">SUGGÉRÉ</i>':'')+'<b>🆕 Nouvelle période</b><span>Le dernier index connu devient l’ANCIEN index ('+info.newer+' compteur(s) changent) et toutes les lectures repartent à zéro. Une copie de sécurité est enregistrée avant.</span></button>'
+        +'<button type="button" class="pm-cancel" data-c="abort">Annuler l’import</button></div>';
+      document.body.appendChild(el);
+      var done=false;
+      function end(v){ if(done) return; done=true; el.remove(); resolve(v); }
+      el.addEventListener('click',function(ev){
+        var b=ev.target.closest&&ev.target.closest('[data-c]');
+        if(b) end(b.getAttribute('data-c')); else if(ev.target===el) end('abort');
+      });
+    });
+  }
+
+  /* case explicite dans l'écran d'import */
+  function ensureNewPeriodBox(){
+    try{
+      var host=document.getElementById('mapReadDate'); host=host&&host.parentElement; if(!host) return;
+      var cb=document.getElementById('srpNewPeriod');
+      if(!cb){
+        var box=document.createElement('label'); box.id='srpNewPeriodBox';
+        box.style.cssText='display:flex;gap:10px;align-items:flex-start;margin-top:10px;padding:10px 11px;border:1.5px solid #f59e0b;background:#fffbeb;border-radius:12px;color:#7c2d12;font-size:12px;line-height:1.4;cursor:pointer';
+        box.innerHTML='<input type="checkbox" id="srpNewPeriod" style="width:20px;height:20px;margin-top:1px;flex:none"><span><b style="font-size:13px">🆕 Nouvelle période</b><br>À cocher seulement si ce fichier est le relevé du mois PRÉCÉDENT : son « Nouvel index » devient l’« Ancien index » et les lectures repartent à zéro. Décoché : l’app décide d’après les dates du fichier.</span>';
+        host.appendChild(box); cb=box.querySelector('input');
+      }
+      cb.checked=false;
+    }catch(_){}
+  }
+  var prevSetup=window.setupMapper;
+  if(typeof prevSetup==='function') window.setupMapper=function(){ var r=prevSetup.apply(this,arguments); ensureNewPeriodBox(); return r; };
+
   var prevApply=window.applyMapping;
   window.applyMapping=async function(){
+    var decided=false;
     try{
       var curK=(document.getElementById('mapCurrent')||{}).value||'', pK=(document.getElementById('mapPrev')||{}).value||'', anoK=(document.getElementById('mapAnomaly')||{}).value||'';
+      var explicitNew=!!((document.getElementById('srpNewPeriod')||{}).checked);
       if(pK && Array.isArray(rawJsonData) && rawJsonData.length){
         var dated=datedCols(Object.keys(rawJsonData[0])), reads=0, newer=0;
         if(dated.length) dated=dated.filter(function(d){ return d.p>=dated[0].p-2; }); // seulement les 3 derniers mois : jamais un vieil index (ex. 08/2025)
@@ -16932,11 +17049,16 @@ if(document.readyState==='complete') setTimeout(init,0); else window.addEventLis
           var l=latestKnown(row,curK,pK,dated), p=num(row[pK]);
           if(l!==null && l!==p) newer++;
         });
-        if(reads>0||newer>0){
-          var ok=confirm('Ce fichier contient '+reads+' lecture(s) (« Nouvel index »)'+(dated.length?' et des index datés jusqu’à '+String(dated[0].k).trim():'')+'.\n\n'
-            +'OK = NOUVELLE PÉRIODE (ex. relevé de novembre) : le dernier index connu devient l’ANCIEN index ('+newer+' compteur(s) changent) et toutes les lectures repartent à zéro.\n\n'
-            +'Annuler = importer le fichier tel quel (continuer la tournée en cours avec ses lectures).');
-          if(ok){
+        if(explicitNew||reads>0||newer>0){
+          var last=lastReadTime(rawJsonData,curK,anoK), age=(last===null)?null:Math.max(0,Math.floor((Date.now()-last)/86400000)), mode;
+          if(explicitNew) mode='new';
+          else if(age!==null && age<=periodDays()) mode='keep';
+          else mode=await askPeriod({reads:reads,newer:newer,last:last,age:age});
+          if(mode==='abort') return;                       // rien n'est importé, rien n'est modifié
+          decided=true;
+          var sc=await safetyCopy();                       // jamais bloquant
+          if(sc==='fail'){ try{ showToast('Copie de sécurité impossible — pensez à « Sauvegarde complète ».','warn'); }catch(_){} }
+          if(mode==='new'){
             rawJsonData.forEach(function(row){
               var l=latestKnown(row,curK,pK,dated);
               if(l!==null) row[pK]=l;
@@ -16944,10 +17066,13 @@ if(document.readyState==='complete') setTimeout(init,0); else window.addEventLis
               if(anoK) row[anoK]='';
             });
             try{ showToast('Nouvelle période : ancien index = dernier index connu.','success'); }catch(_){}
+          }else if(reads>0){
+            try{ showToast('Même période — '+reads+' lecture(s) conservée(s).','success'); }catch(_){}
           }
         }
       }
-    }catch(e){ console.warn('V400 nouvelle période :',e); }
+      if(!decided){ await safetyCopy(); }
+    }catch(e){ console.warn('V428 période :',e); }
     return prevApply.apply(this,arguments);
   };
   window.SRPImportV400={pickSheet:pickSheet,latestKnown:latestKnown,datedCols:datedCols,bestHeader:bestHeader};
