@@ -90,6 +90,39 @@ public class KbPhotoPlugin extends Plugin {
         }
     }
 
+    /** Envoie le tableau (JSON) vers Releve Clavier qui le fusionne dans son propre tableau. */
+    @PluginMethod
+    public void syncTable(PluginCall call) {
+        try {
+            JSArray items = call.getArray("items");
+            JSObject none = new JSObject();
+            none.put("count", -1);
+            if (items == null || items.length() == 0) {
+                call.resolve(none);
+                return;
+            }
+            Context c = getContext();
+            File dir = new File(c.getCacheDir(), "kbphotos");
+            dir.mkdirs();
+            File f = new File(dir, "kb_table_" + System.nanoTime() + ".json");
+            try (FileOutputStream os = new FileOutputStream(f)) {
+                os.write(items.toString().getBytes("UTF-8"));
+            }
+            Uri u = FileProvider.getUriForFile(c, c.getPackageName() + ".fileprovider", f);
+            Intent in = new Intent();
+            in.setComponent(new ComponentName(KB_PKG, KB_ACT));
+            in.setClipData(ClipData.newRawUri("kbtable", u));
+            in.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            in.putExtra("kind", "table");
+            startActivityForResult(call, in, "kbDone");
+        } catch (Throwable t) {
+            JSObject o = new JSObject();
+            o.put("count", -1);
+            o.put("error", String.valueOf(t.getMessage()));
+            call.resolve(o);
+        }
+    }
+
     @ActivityCallback
     private void kbDone(PluginCall call, ActivityResult result) {
         JSObject o = new JSObject();
@@ -98,6 +131,10 @@ public class KbPhotoPlugin extends Plugin {
             if (result != null && result.getData() != null) {
                 String[] a = result.getData().getStringArrayExtra("ok");
                 if (a != null) for (String s : a) ok.put(s);
+                o.put("count", result.getData().getIntExtra("count", -1));
+                o.put("added", result.getData().getIntExtra("added", 0));
+                o.put("updated", result.getData().getIntExtra("updated", 0));
+                o.put("conflicts", result.getData().getIntExtra("conflicts", 0));
             }
         } catch (Throwable ignored) {
         }

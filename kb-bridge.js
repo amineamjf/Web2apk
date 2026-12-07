@@ -96,11 +96,43 @@
     } catch (e) {}
     return out;
   }
+  // --- miroir du tableau: compteurs ajoutes / releves / anomalies, dans l'ordre de RV2 ---
+  var TSENT = 'kb_tbl_sent';
+  function tsig(m) {
+    return [m.meter, m.contract, m.name, m.address, m.tour, m.prev, m.current, m.anomaly, m.annotation, m.readAt].join('|');
+  }
+  async function syncTableNow(P) {
+    var sent = load(TSENT), list = [], prevMeter = '', i, m;
+    try {
+      for (i = 0; i < allMetersData.length; i++) {
+        m = allMetersData[i];
+        if (!m || m.meter == null || String(m.meter).trim() === '') continue;
+        var s = tsig(m), k = String(m.meter);
+        if (sent[k] !== s) {
+          list.push({ k: k, s: s, o: {
+            meter: k, contract: String(m.contract || m.contrat || ''), name: String(m.name || ''), address: String(m.address || ''),
+            tour: String(m.tour || ''), prev: m.prev === '' || m.prev == null ? '' : String(m.prev),
+            current: m.current === '' || m.current == null ? '' : String(m.current),
+            anomaly: String(m.anomaly || ''), annotation: String(m.annotation || ''), readAt: String(m.readAt || ''),
+            added: m.added === true, type: String(m.type || ''), prevMeter: prevMeter } });
+        }
+        prevMeter = k;
+      }
+    } catch (e) { return; }
+    for (var at = 0; at < list.length; at += 300) {
+      var chunk = list.slice(at, at + 300);
+      var r = await P.syncTable({ items: chunk.map(function (x) { return x.o; }) });
+      if (!r || r.error || !(r.count > 0)) return;   // Releve Clavier absent, occupe (automatisation) ou refus: plus tard
+      chunk.forEach(function (x) { sent[x.k] = x.s; });
+      save(TSENT, sent);
+    }
+  }
   async function sync() {
     if (busy) return;
     var P = plug(); if (!P) return;
     busy = true;
     try {
+      await syncTableNow(P);
       var guard = 0;
       while (guard++ < 40) {
         var list = pending().slice(0, 6); if (!list.length) break;
