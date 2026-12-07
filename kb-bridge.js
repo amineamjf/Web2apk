@@ -68,3 +68,70 @@
   // démarrage à froid : le lien a pu arriver avant le chargement de la page
   setTimeout(function () { var u = window.KBPending; if (u) { window.KBPending = null; handle(u); } }, 1500);
 })();
+
+/* Transfert automatique des photos vers Releve Clavier (Smart Keyboard), sans aucun bandeau.
+   - Envoie la photo telle que stockee dans RV2 (propre). Le bandeau n'est ajoute qu'a l'export.
+   - Declencheurs: apres une photo, a la reprise de l'appli, avant un export, et une fois au demarrage.
+   - Une photo deja envoyee (meme contenu) n'est pas renvoyee. Si Releve Clavier n'a pas ce compteur, on reessaie plus tard. */
+(function () {
+  'use strict';
+  var SENT = 'kb_photo_sent', MISS = 'kb_photo_miss', busy = false, timer = null;
+  function plug() {
+    try { var C = window.Capacitor; if (!C) return null; var P = C.Plugins || {}; return P.KbPhoto || (C.registerPlugin ? C.registerPlugin('KbPhoto') : null); } catch (e) { return null; }
+  }
+  function load(k) { try { return JSON.parse(localStorage.getItem(k) || '{}') || {}; } catch (e) { return {}; } }
+  function save(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+  function sig(m) { var p = String(m.photo || ''); return String(m.meter) + ':' + p.length + ':' + p.slice(-48); }
+  function pending() {
+    var out = [], sent = load(SENT), miss = load(MISS), now = Date.now();
+    try {
+      for (var i = 0; i < allMetersData.length; i++) {
+        var m = allMetersData[i];
+        if (!m || typeof m.photo !== 'string' || m.photo.indexOf('data:image') !== 0 || m.photo.indexOf(',') < 0) continue;
+        var s = sig(m);
+        if (sent[String(m.meter)] === s) continue;
+        if (miss[s] && now - miss[s] < 30 * 60 * 1000) continue;
+        out.push({ m: m, s: s });
+      }
+    } catch (e) {}
+    return out;
+  }
+  async function sync() {
+    if (busy) return;
+    var P = plug(); if (!P) return;
+    busy = true;
+    try {
+      var guard = 0;
+      while (guard++ < 40) {
+        var list = pending().slice(0, 6); if (!list.length) break;
+        var items = list.map(function (x) {
+          return { meter: String(x.m.meter || ''), contract: String(x.m.contract || x.m.contrat || ''), data: x.m.photo.split(',')[1] };
+        });
+        var r = await P.send({ items: items });
+        var ok = (r && r.ok) || [], sent = load(SENT), miss = load(MISS);
+        if (!r || r.error) { break; }   // Releve Clavier absent ou refus: on reessaie plus tard
+        list.forEach(function (x) {
+          if (ok.indexOf(String(x.m.meter || '')) >= 0) sent[String(x.m.meter)] = x.s; else miss[x.s] = Date.now();
+        });
+        save(SENT, sent); save(MISS, miss);
+        if (!ok.length) break;
+      }
+    } catch (e) {} finally { busy = false; }
+  }
+  function later(ms) { clearTimeout(timer); timer = setTimeout(sync, ms); }
+  window.kbSyncPhotos = sync;
+  // apres une prise de photo
+  function wrapCapture() {
+    var o = window.capturePhoto; if (typeof o !== 'function' || o.__kbp) return false;
+    var w = async function () { var r = await o.apply(this, arguments); later(1200); return r; };
+    w.__kbp = 1; window.capturePhoto = w; return true;
+  }
+  function wrapExport() {
+    var o = window.exportToZip; if (typeof o !== 'function' || o.__kbp) return false;
+    var w = function () { try { sync(); } catch (e) {} return o.apply(this, arguments); };
+    w.__kbp = 1; window.exportToZip = w; return true;
+  }
+  var n = 0, t = setInterval(function () { wrapCapture(); wrapExport(); if (++n > 40) clearInterval(t); }, 1500);
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') later(2500); });
+  setTimeout(sync, 9000);
+})();

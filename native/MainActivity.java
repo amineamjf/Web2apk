@@ -13,6 +13,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(SaveFilePlugin.class);
+        registerPlugin(KbPhotoPlugin.class);
         super.onCreate(savedInstanceState);
         deliver(getIntent(), 2500);
     }
