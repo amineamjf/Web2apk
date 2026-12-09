@@ -14953,32 +14953,32 @@ window.openCarte=openCarte;window.closeCarte=closeCarte;window.SmartCarte={C:C,p
       var meter=clean(m&&m.meter), contract=contractOf(m), cname=clean(m&&m.name), caddr=clean(m&&m.address);
       if(!meter&&!contract&&!cname&&!caddr) return blob;
       var bm=await toBitmap(blob), W=bm.width, H=bm.height; if(!W||!H) return blob;
-      var sc=Math.min(1,3200/Math.max(W,H)), w=Math.round(W*sc), h=Math.round(H*sc);
-      var l1=Math.round(Math.max(30,w*0.058)), l2=Math.round(l1*0.7), l3=Math.round(l1*0.55), pad=Math.round(l1*0.42);
-      var bandH=pad*2+l1+(contract?Math.round(l2*1.3):0)+(cname?Math.round(l3*1.35):0)+(caddr?Math.round(l3*1.35):0);
-      var cv=document.createElement('canvas'); cv.width=w; cv.height=h+bandH; var ctx=cv.getContext('2d');
-      ctx.fillStyle='#000'; ctx.fillRect(0,0,w,h+bandH);
-      ctx.drawImage(bm.img||bm,0,0,w,h);
+      // Photo carrée 1:1 (recadrage au centre) + bandeau léger translucide en bas — même rendu que Releve Clavier.
+      var side=Math.min(W,H), out0=Math.min(side,2200), sx=Math.round((W-side)/2), sy=Math.round((H-side)/2), w=out0, h=out0;
+      var cv=document.createElement('canvas'); cv.width=w; cv.height=h; var ctx=cv.getContext('2d');
+      ctx.drawImage(bm.img||bm,sx,sy,side,side,0,0,w,h);
       try{ if(bm.close) bm.close(); if(bm._u) URL.revokeObjectURL(bm._u); }catch(_){}
-      ctx.fillStyle='#0b1220'; ctx.fillRect(0,h,w,bandH);
-      ctx.textBaseline='top'; var x=Math.round(w*0.035), mw=w-2*x, y=h+pad;
-      var s1=fit(ctx,'Compteur  '+meter,'800 {s}px Arial, Helvetica, sans-serif',mw,l1);
-      ctx.font='800 '+s1+'px Arial, Helvetica, sans-serif'; ctx.fillStyle='#ffffff'; ctx.fillText('Compteur  '+meter,x,y);
-      var yy=y+s1;
-      if(contract){
-        var s2=fit(ctx,'Contrat  '+contract,'700 {s}px Arial, Helvetica, sans-serif',mw,l2);
-        ctx.font='700 '+s2+'px Arial, Helvetica, sans-serif'; ctx.fillStyle='#fde68a'; ctx.fillText('Contrat  '+contract,x,yy+Math.round(l2*0.18));
-        yy+=Math.round(l2*1.3);
+      var rows=[['Compteur  '+meter,'#ffffff',w/20,w/32]];
+      if(contract) rows.push(['Contrat  '+contract,'#fde68a',w/31,w/56]);
+      if(cname) rows.push(['Client  '+cname,'#e2e8f0',w/37,w/56]);
+      if(caddr) rows.push(['Adresse  '+caddr,'#cbd5e1',w/37,w/56]);
+      var pad=Math.max(16,w/34), mw=w-2*pad, k, tot=pad*1.6, sizes=[];
+      ctx.textBaseline='alphabetic';
+      for(k=0;k<rows.length;k++){
+        var sz=rows[k][2]; for(;sz>rows[k][3];sz-=1){ ctx.font='700 '+sz+'px Arial, Helvetica, sans-serif'; if(ctx.measureText(rows[k][0]).width<=mw) break; }
+        sizes.push(sz); tot+=sz*1.28;
       }
-      if(cname){
-        var s3=fit(ctx,'Client  '+cname,'700 {s}px Arial, Helvetica, sans-serif',mw,l3);
-        ctx.font='700 '+s3+'px Arial, Helvetica, sans-serif'; ctx.fillStyle='#e2e8f0'; ctx.fillText('Client  '+cname,x,yy+Math.round(l3*0.2));
-        yy+=Math.round(l3*1.35);
+      var top=h-tot;
+      var g=ctx.createLinearGradient(0,top-pad*1.2,0,top+pad); g.addColorStop(0,'rgba(16,20,28,0)'); g.addColorStop(1,'rgba(16,20,28,0.40)');
+      ctx.fillStyle=g; ctx.fillRect(0,top-pad*1.2,w,pad*2.2);
+      ctx.fillStyle='rgba(16,20,28,0.40)'; ctx.fillRect(0,top+pad,w,h);
+      var yy=top+pad*0.8; ctx.shadowColor='#000'; ctx.shadowBlur=Math.max(2,w/400);
+      for(k=0;k<rows.length;k++){
+        ctx.font='700 '+sizes[k]+'px Arial, Helvetica, sans-serif'; ctx.fillStyle=rows[k][1];
+        yy+=sizes[k]; ctx.fillText(rows[k][0],pad,yy); yy+=sizes[k]*0.28;
       }
-      if(caddr){
-        var s4=fit(ctx,'Adresse  '+caddr,'600 {s}px Arial, Helvetica, sans-serif',mw,l3);
-        ctx.font='600 '+s4+'px Arial, Helvetica, sans-serif'; ctx.fillStyle='#cbd5e1'; ctx.fillText('Adresse  '+caddr,x,yy+Math.round(l3*0.2));
-      }
+      ctx.shadowBlur=0;
+      var foot=Math.max(12,Math.round(w*0.007)); ctx.fillStyle='#0b1220'; ctx.fillRect(0,h-foot,w,foot);   // filet bas: permet à Releve Clavier de reconnaître une photo déjà bandée
       var png=/png/i.test(blob.type||'');
       var out=await new Promise(function(res){ cv.toBlob(res,png?'image/png':'image/jpeg',0.9); });
       cv.width=cv.height=0;
