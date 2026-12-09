@@ -157,6 +157,17 @@
       var it = items[i], idx = findIdx({ meter: it.meter, contract: it.contract });
       if (idx < 0) continue;
       var m = allMetersData[idx], has = m.current !== '' && m.current != null;
+      if (String(it.current || '') === '') {   // anomalie seule (lue dans l'application d'origine)
+        var an0 = String(it.anomaly || '').trim();
+        if (an0 && sel && (!m.anomaly || m.anomaly === 'RAS')) {
+          var h0 = '', k0;
+          for (k0 = 0; k0 < sel.options.length; k0++) {
+            if (low(sel.options[k0].value) === low(an0) || low(sel.options[k0].text) === low(an0)) { h0 = sel.options[k0].value; break; }
+          }
+          if (h0) { m.anomaly = h0; m.read = true; if (!m.readAt) m.readAt = it.readAt || new Date().toISOString(); try { await persistCurrentMeter(m); applied++; } catch (e) {} }
+        }
+        continue;
+      }
       if (has) {
         if (String(m.current).trim() !== String(it.current).trim()) conflicts.push({ meter: m.meter, rv2: m.current, kb: it.current });
         continue;
@@ -224,4 +235,6 @@
   var n = 0, t = setInterval(function () { wrapCapture(); wrapExport(); if (++n > 40) clearInterval(t); }, 1500);
   document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') later(2500); });
   setTimeout(sync, 9000);
+  // quasi temps reel: toutes les 60 s tant que RV2 est a l'ecran (RV2 ne peut rien faire en arriere-plan)
+  setInterval(function () { if (document.visibilityState === 'visible') sync(); }, 60000);
 })();

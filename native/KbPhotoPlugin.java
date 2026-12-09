@@ -125,37 +125,18 @@ public class KbPhotoPlugin extends Plugin {
         }
     }
 
-    /** Demande a Releve Clavier les nouveaux index saisis la-bas (cycle en cours). Lecture seule. */
+    /** Lit chez Releve Clavier les nouveaux index (fournisseur de contenu, sans aucun ecran). Lecture seule. */
     @PluginMethod
     public void pull(PluginCall call) {
-        try {
-            Intent in = new Intent();
-            in.setComponent(new ComponentName(KB_PKG, KB_ACT));
-            in.putExtra("kind", "pull");
-            startActivityForResult(call, in, "kbPullDone");
-        } catch (Throwable t) {
-            JSObject o = new JSObject();
-            o.put("error", String.valueOf(t.getMessage()));
-            call.resolve(o);
-        }
-    }
-
-    @ActivityCallback
-    private void kbPullDone(PluginCall call, ActivityResult result) {
         JSObject o = new JSObject();
         try {
-            if (result != null && result.getData() != null && result.getData().getClipData() != null
-                    && result.getData().getClipData().getItemCount() > 0) {
-                Uri u = result.getData().getClipData().getItemAt(0).getUri();
-                try (java.io.InputStream is = getContext().getContentResolver().openInputStream(u)) {
-                    java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
-                    byte[] buf = new byte[64 * 1024];
-                    int n;
-                    while (is != null && (n = is.read(buf)) > 0) bo.write(buf, 0, n);
-                    o.put("json", new String(bo.toByteArray(), "UTF-8"));
-                }
-            } else {
-                o.put("error", "aucune reponse");
+            Uri u = Uri.parse("content://" + KB_PKG + ".bridge/pull");
+            try (java.io.InputStream is = getContext().getContentResolver().openInputStream(u)) {
+                java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[64 * 1024];
+                int n;
+                while (is != null && (n = is.read(buf)) > 0) bo.write(buf, 0, n);
+                o.put("json", new String(bo.toByteArray(), "UTF-8"));
             }
         } catch (Throwable t) {
             o.put("error", String.valueOf(t.getMessage()));
