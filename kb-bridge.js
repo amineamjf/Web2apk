@@ -146,12 +146,51 @@
     }
     if (cyc) save('kb_cycle_sent', { c: cyc });
   }
+  // --- retour: les nouveaux index saisis dans Releve Clavier. Jamais de remplacement d'une lecture deja presente dans RV2. ---
+  async function pullBack(P) {
+    var r = await P.pull();
+    if (!r || r.error || !r.json) return;
+    var items; try { items = JSON.parse(r.json); } catch (e) { return; }
+    if (!Array.isArray(items) || !items.length) return;
+    var sel = document.getElementById('anomalySelect'), applied = 0, conflicts = [], i;
+    for (i = 0; i < items.length; i++) {
+      var it = items[i], idx = findIdx({ meter: it.meter, contract: it.contract });
+      if (idx < 0) continue;
+      var m = allMetersData[idx], has = m.current !== '' && m.current != null;
+      if (has) {
+        if (String(m.current).trim() !== String(it.current).trim()) conflicts.push({ meter: m.meter, rv2: m.current, kb: it.current });
+        continue;
+      }
+      m.current = String(it.current);
+      m.read = true;
+      m.readAt = it.readAt || new Date().toISOString();
+      m.enteredBy = m.enteredBy || 'Releve Clavier';
+      var an = String(it.anomaly || '').trim();
+      if (an && sel) {
+        var hit = '', k;
+        for (k = 0; k < sel.options.length; k++) {
+          if (low(sel.options[k].value) === low(an) || low(sel.options[k].text) === low(an)) { hit = sel.options[k].value; break; }
+        }
+        if (hit) m.anomaly = hit; else if (!m.annotation) m.annotation = 'Clavier: ' + an;
+      }
+      if (it.annotation && !m.annotation) m.annotation = String(it.annotation);
+      try { await persistCurrentMeter(m); applied++; } catch (e) {}
+    }
+    if (conflicts.length) save('kb_conflicts', { at: Date.now(), list: conflicts.slice(0, 200) });
+    if (applied || conflicts.length) {
+      try { updateCounts(); } catch (e) {}
+      try { renderCompactCard(); } catch (e) {}
+      toast((applied ? applied + ' index recus de Releve Clavier. ' : '') +
+        (conflicts.length ? conflicts.length + ' ecart(s) avec Releve Clavier: aucune lecture RV2 remplacee.' : ''), conflicts.length ? 'info' : 'success');
+    }
+  }
   async function sync() {
     if (busy) return;
     var P = plug(); if (!P) return;
     busy = true;
     try {
       await syncTableNow(P);
+      try { await pullBack(P); } catch (e) {}
       var guard = 0;
       while (guard++ < 40) {
         var list = pending().slice(0, 6); if (!list.length) break;
