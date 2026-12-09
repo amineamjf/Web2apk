@@ -101,7 +101,25 @@
   function tsig(m) {
     return [m.meter, m.contract, m.name, m.address, m.tour, m.prev, m.current, m.anomaly, m.annotation, m.readAt].join('|');
   }
+  // Cycle d'inventaire: la plus recente lecture de RV2 decide. A partir du jour de coupure (18 par defaut) = cycle de ce mois.
+  function cycleNow() {
+    var best = 0, i, t, cut = parseInt(localStorage.getItem('kb_cut') || '18', 10) || 18;
+    try {
+      for (i = 0; i < allMetersData.length; i++) {
+        var m = allMetersData[i];
+        if (!m || m.current === '' || m.current == null || !m.readAt) continue;
+        t = Date.parse(m.readAt);
+        if (t > best) best = t;
+      }
+    } catch (e) { return ''; }
+    if (!best) return '';
+    var d = new Date(best), y = d.getFullYear(), mo = d.getMonth() + 1;
+    if (d.getDate() < cut) { mo--; if (mo === 0) { mo = 12; y--; } }
+    return y + '-' + (mo < 10 ? '0' : '') + mo;
+  }
   async function syncTableNow(P) {
+    var cyc = cycleNow(), cycSeen = load('kb_cycle_sent');
+    if (cyc && cycSeen.c !== cyc) save(TSENT, {});   // nouveau cycle: tout le tableau est renvoye
     var sent = load(TSENT), list = [], prevMeter = '', i, m;
     try {
       for (i = 0; i < allMetersData.length; i++) {
@@ -121,11 +139,12 @@
     } catch (e) { return; }
     for (var at = 0; at < list.length; at += 300) {
       var chunk = list.slice(at, at + 300);
-      var r = await P.syncTable({ items: chunk.map(function (x) { return x.o; }) });
+      var r = await P.syncTable({ items: chunk.map(function (x) { return x.o; }), cycle: cyc });
       if (!r || r.error || !(r.count > 0)) return;   // Releve Clavier absent, occupe (automatisation) ou refus: plus tard
       chunk.forEach(function (x) { sent[x.k] = x.s; });
       save(TSENT, sent);
     }
+    if (cyc) save('kb_cycle_sent', { c: cyc });
   }
   async function sync() {
     if (busy) return;

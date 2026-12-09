@@ -114,6 +114,8 @@ public class KbPhotoPlugin extends Plugin {
             in.setClipData(ClipData.newRawUri("kbtable", u));
             in.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             in.putExtra("kind", "table");
+            String cyc = call.getString("cycle");
+            if (cyc != null && cyc.length() == 7) in.putExtra("cycle", cyc);
             startActivityForResult(call, in, "kbDone");
         } catch (Throwable t) {
             JSObject o = new JSObject();
