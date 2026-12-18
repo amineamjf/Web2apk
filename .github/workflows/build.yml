@@ -23,13 +23,16 @@ jobs:
       - name: Prepare web folder
         run: |
           mkdir -p www
-          for f in index.html android-bridge.js cloud-sync.js archive-conso.js sw.js manifest.json icon-192.png icon-512.png sidikacem-map.json; do
+          for f in index.html android-bridge.js cloud-sync.js archive-conso.js kb-bridge.js sw.js manifest.json icon-192.png icon-512.png sidikacem-map.json; do
             [ -f "$f" ] && cp "$f" www/ || true
           done
           # Synchronisation cloud : chargée juste après le pont Android (le build échoue si la balise manque)
           grep -q '<script src="./android-bridge.js"></script>' www/index.html
           sed -i 's#<script src="./android-bridge.js"></script>#&\n    <script src="./cloud-sync.js"></script>#' www/index.html
           grep -q 'cloud-sync.js' www/index.html
+          # Pont Smart Keyboard (chargé après cloud-sync)
+          sed -i 's#<script src="./cloud-sync.js"></script>#&\n    <script src="./kb-bridge.js"></script>#' www/index.html
+          grep -q 'kb-bridge.js' www/index.html
 
       - name: Install dependencies
         run: npm install
@@ -55,12 +58,22 @@ jobs:
               <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
               <uses-permission android:name="android.permission.CAMERA" />
               <uses-feature android:name="android.hardware.camera" android:required="false" />
+              <queries><package android:name="com.smartkeyboard.releve" /></queries>
           """
           s = s.replace("<application", perms + "\n    <application", 1)
-          # Verrouillage PORTRAIT définitif (aucune rotation, même téléphone incliné)
+          # Rotation LIBRE : l'application suit la rotation du téléphone (aucun verrouillage d'orientation)
           import re
           s = re.sub(r'\s+android:screenOrientation="[^"]*"', '', s)
-          s = s.replace("<activity", '<activity android:screenOrientation="portrait"', 1)
+          flt = '''
+                  <intent-filter>
+                      <action android:name="android.intent.action.VIEW" />
+                      <category android:name="android.intent.category.DEFAULT" />
+                      <category android:name="android.intent.category.BROWSABLE" />
+                      <data android:scheme="smartrv" android:host="kb" />
+                  </intent-filter>
+          '''
+          i = s.index("</activity>")
+          s = s[:i] + flt + "        " + s[i:]
           open(p, "w", encoding="utf-8").write(s)
           PY
 
@@ -70,8 +83,8 @@ jobs:
           APPID=$(node -p "require('./capacitor.config.json').appId")
           pkg=android/app/src/main/java/$(echo "$APPID" | tr . /)
           mkdir -p "$pkg"
-          cp native/SaveFilePlugin.java native/MainActivity.java "$pkg/"
-          sed -i "s/^package .*;/package $APPID;/" "$pkg/SaveFilePlugin.java" "$pkg/MainActivity.java"
+          cp native/SaveFilePlugin.java native/KbPhotoPlugin.java native/MainActivity.java "$pkg/"
+          sed -i "s/^package .*;/package $APPID;/" "$pkg/SaveFilePlugin.java" "$pkg/KbPhotoPlugin.java" "$pkg/MainActivity.java"
           grep -n "^package" "$pkg"/*.java
           # 2) Clé de signature FIXE : même signature à chaque build => Android accepte la mise à jour
           #    par-dessus l'ancienne version sans désinstaller (sinon : « Conflit avec un package existant »)
