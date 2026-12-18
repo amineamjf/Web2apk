@@ -112,10 +112,15 @@
         if (t > best) best = t;
       }
     } catch (e) { return ''; }
-    if (!best) return '';
-    var d = new Date(best), y = d.getFullYear(), mo = d.getMonth() + 1;
-    if (d.getDate() < cut) { mo--; if (mo === 0) { mo = 12; y--; } }
-    return y + '-' + (mo < 10 ? '0' : '') + mo;
+    // Cycle annonce par « Archiver et commencer un nouveau relevé » (RV2): il prime tant qu'aucune lecture ne le depasse.
+    var forced = ''; try { forced = localStorage.getItem('kb_cycle_forced') || ''; } catch (e) {}
+    var res = '';
+    if (best) {
+      var d = new Date(best), y = d.getFullYear(), mo = d.getMonth() + 1;
+      if (d.getDate() < cut) { mo--; if (mo === 0) { mo = 12; y--; } }
+      res = y + '-' + (mo < 10 ? '0' : '') + mo;
+    }
+    return (forced && forced > res) ? forced : res;
   }
   async function syncTableNow(P) {
     var cyc = cycleNow(), cycSeen = load('kb_cycle_sent');
