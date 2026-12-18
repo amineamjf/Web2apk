@@ -146,7 +146,24 @@
 .dark-mode #entryPage .entry-index-stat small{color:#aeb9cd;}
 
 </style>
-    <script>/* V429 : plus de verrouillage d'orientation — l'application suit la rotation du téléphone. */</script>
+    <script>
+        /* V333 : verrouillage en portrait. Le manifeste (orientation) s'applique à l'app installée ; ceci complète par l'API
+           screen.orientation.lock (acceptée seulement en app installée / plein écran — ignorée sans erreur ailleurs). */
+        (function () {
+            function lockPortrait() {
+                try {
+                    var o = window.screen && screen.orientation;
+                    if (o && typeof o.lock === 'function') { var p = o.lock('portrait'); if (p && p.catch) p.catch(function () {}); }
+                } catch (e) {}
+            }
+            lockPortrait();
+            document.addEventListener('visibilitychange', function () { if (!document.hidden) lockPortrait(); });
+            window.addEventListener('orientationchange', lockPortrait);
+            ['pointerdown', 'touchend'].forEach(function (t) {
+                document.addEventListener(t, function once() { document.removeEventListener(t, once, true); lockPortrait(); }, true);
+            });
+        })();
+    </script>
     <script>/* V334 : Tailwind est désormais intégré dans la page (aucun chargement depuis internet). Marqueur pour le contrôle de chargement ci-dessous. */window.tailwind=window.tailwind||{};</script>
     <script>
         /* V333 : le bandeau rouge ci-dessous est produit par l'application elle-même quand Tailwind (cdn.tailwindcss.com)
@@ -12210,7 +12227,7 @@ html body.v176-hide-prev.v176-hide-prev #entryPage .entry-previous-box{display:n
    Bouton « Vérifier les mises à jour » dans le menu de la tournée. */
 (function(){
   var busy=false;
-  var BUILD_CODE='V429-FUSION-PONT-ROTATION-2026-12-18'; // change ce texte à chaque nouvelle version envoyée, pour vérifier visuellement qu'elle est bien chargée
+  var BUILD_CODE='V430-FUSION-PONT-PORTRAIT-2026-12-18'; // change ce texte à chaque nouvelle version envoyée, pour vérifier visuellement qu'elle est bien chargée
   function say(m,t){ try{ showToast(m,t||'info'); }catch(_){ } }
   window.v210CheckUpdate=function(){
     if(busy) return;

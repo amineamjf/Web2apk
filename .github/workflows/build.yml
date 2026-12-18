@@ -61,9 +61,10 @@ jobs:
               <queries><package android:name="com.smartkeyboard.releve" /></queries>
           """
           s = s.replace("<application", perms + "\n    <application", 1)
-          # Rotation LIBRE : l'application suit la rotation du téléphone (aucun verrouillage d'orientation)
+          # Verrouillage PORTRAIT définitif (aucune rotation, même téléphone incliné)
           import re
           s = re.sub(r'\s+android:screenOrientation="[^"]*"', '', s)
+          s = s.replace("<activity", '<activity android:screenOrientation="portrait"', 1)
           flt = '''
                   <intent-filter>
                       <action android:name="android.intent.action.VIEW" />
