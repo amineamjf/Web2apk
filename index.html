@@ -12227,7 +12227,7 @@ html body.v176-hide-prev.v176-hide-prev #entryPage .entry-previous-box{display:n
    Bouton « Vérifier les mises à jour » dans le menu de la tournée. */
 (function(){
   var busy=false;
-  var BUILD_CODE='V430-FUSION-PONT-PORTRAIT-2026-12-18'; // change ce texte à chaque nouvelle version envoyée, pour vérifier visuellement qu'elle est bien chargée
+  var BUILD_CODE='V431-PLACE-APRES-DERNIER-LU-2026-12-19'; // change ce texte à chaque nouvelle version envoyée, pour vérifier visuellement qu'elle est bien chargée
   function say(m,t){ try{ showToast(m,t||'info'); }catch(_){ } }
   window.v210CheckUpdate=function(){
     if(busy) return;
@@ -15585,16 +15585,19 @@ html body #entryPage.v296 .v296-comp .v296-send{width:68px!important;height:68px
       var m=cur();
       if(!m){ toast('Aucun compteur sélectionné.','warn'); return; }
       if(grouped()){ toast('Ordre regroupé actif : restaurez d’abord l’ordre initial.','warn'); return; }
-      var p=pending;
-      if(!p||p.meter!==m||!p.anchor||p.anchor===m||allMetersData.indexOf(m)<0||allMetersData.indexOf(p.anchor)<0||!window.v290Test){
-        toast('Aucune place à confirmer : ce compteur n’a pas été appelé depuis un autre compteur.','warn'); return;
+      /* V431 : la place = juste APRÈS LE DERNIER COMPTEUR LU (date/heure de lecture la plus récente, autre que celui-ci), quelle que soit la tournée. */
+      var ref=null, best=-1, i, x, t;
+      for(i=0;i<allMetersData.length;i++){
+        x=allMetersData[i]; if(!x||x===m||!x.readAt) continue;
+        if(!((x.current!==''&&x.current!=null)||(x.anomaly&&x.anomaly!=='RAS')||x.read===true)) continue;
+        t=Date.parse(x.readAt); if(!(t>best)) continue;
+        best=t; ref=x;
       }
-      var ref=refFor(m,p.anchor), order=allMetersData.slice().sort(sortByIdx);
-      if(ref===m||order.indexOf(m)===order.indexOf(ref)+1){ pending=null; toast('Ce compteur est déjà à sa place.','success'); return; }
-      var tm=tourOf(m), tr=tourOf(ref);
-      if(tm!==tr){
-        if(!confirm('⚠️ Tournées différentes\n\nLe compteur '+(m.meter||'')+' appartient à la tournée « '+(tm||'—')+' ».\nVous voulez le placer après le compteur '+(ref.meter||'')+' de la tournée « '+(tr||'—')+' ».\n\nConfirmer le changement de place ?')) return;
-      }
+      if(!ref&&pending&&pending.meter===m&&pending.anchor&&pending.anchor!==m&&allMetersData.indexOf(pending.anchor)>=0) ref=pending.anchor;
+      if(!ref||!window.v290Test){ toast('Aucun compteur lu à utiliser comme repère.','warn'); return; }
+      var order=allMetersData.slice().sort(sortByIdx), tr=tourOf(ref);
+      if(order.indexOf(m)<0||order.indexOf(ref)<0){ toast('Déplacement impossible.','error'); return; }
+      if(order.indexOf(m)===order.indexOf(ref)+1){ pending=null; toast('Ce compteur est déjà à sa place.','success'); return; }
       try{saveCurrentInputs();}catch(_){}
       var r=await window.v290Test.place(m,ref,true);
       if(r&&r.ok!==false){
@@ -16605,9 +16608,7 @@ html body.dark-mode #entryPage.v296.v331 #meterTopCard.v332-moved .entry-contrac
     /* V404 : en surlignant un compteur « appelé » hors séquence, il prend aussitôt sa place après le dernier compteur lu (même règle que « 📍 Confirmer la place », qui reste disponible) */
     if(!was){
       try{
-        var st=window.v303Test&&window.v303Test.state();
-        var an=st&&st.anchor?(allMetersData||[]).find(function(x){return x&&x.meter===st.anchor;}):null;
-        if(st&&st.pending&&st.last===m.meter&&an&&String(an.tour||'').trim()===String(m.tour||'').trim()&&typeof window.confirmerLaPlace==='function') await window.confirmerLaPlace();
+        if(typeof window.confirmerLaPlace==='function') await window.confirmerLaPlace();   /* V431 : sans condition de tournée ni d'appel préalable */
       }catch(e){ console.error('v404 place',e); }
     }
   }
