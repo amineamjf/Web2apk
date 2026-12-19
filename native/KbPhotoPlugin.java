@@ -116,6 +116,7 @@ public class KbPhotoPlugin extends Plugin {
             in.putExtra("kind", "table");
             String cyc = call.getString("cycle");
             if (cyc != null && cyc.length() == 7) in.putExtra("cycle", cyc);
+            if (Boolean.TRUE.equals(call.getBoolean("mirror", false))) in.putExtra("mirror", true);
             startActivityForResult(call, in, "kbDone");
         } catch (Throwable t) {
             JSObject o = new JSObject();
@@ -156,6 +157,9 @@ public class KbPhotoPlugin extends Plugin {
                 o.put("added", result.getData().getIntExtra("added", 0));
                 o.put("updated", result.getData().getIntExtra("updated", 0));
                 o.put("conflicts", result.getData().getIntExtra("conflicts", 0));
+                o.put("aligned", result.getData().getIntExtra("aligned", 0));
+                o.put("cleared", result.getData().getIntExtra("cleared", 0));
+                o.put("refused", result.getData().getBooleanExtra("refused", false));
             }
         } catch (Throwable ignored) {
         }

@@ -220,6 +220,57 @@
     } catch (e) {} finally { busy = false; }
   }
   function later(ms) { clearTimeout(timer); timer = setTimeout(sync, ms); }
+  // --- ALIGNEMENT : RV2 = reference de l'inventaire en cours. Releve Clavier prend exactement les nouveaux index de RV2. ---
+  function say(m, t) { try { if (typeof showToast === 'function') showToast(m, t || 'info'); } catch (e) {} }
+  async function alignNow() {
+    var P = plug();
+    if (!P) { say('Releve Clavier : pont indisponible.', 'error'); return; }
+    if (busy) { say('Synchronisation en cours : réessayez dans un instant.', 'info'); return; }
+    try { if (typeof saveCurrentInputs === 'function') saveCurrentInputs(); } catch (e) {}
+    var items = [], read = 0, prevMeter = '', i, m, k;
+    for (i = 0; i < allMetersData.length; i++) {
+      m = allMetersData[i];
+      if (!m || m.meter == null || String(m.meter).trim() === '') continue;
+      k = String(m.meter);
+      var has = !(m.current === '' || m.current == null);
+      if (has) read++;
+      items.push({ meter: k, contract: String(m.contract || m.contrat || ''), name: String(m.name || ''), address: String(m.address || ''),
+        tour: String(m.tour || ''), prev: m.prev === '' || m.prev == null ? '' : String(m.prev),
+        current: has ? String(m.current) : '', anomaly: String(m.anomaly || ''), annotation: String(m.annotation || ''),
+        readAt: String(m.readAt || ''), added: m.added === true, type: String(m.type || ''), prevMeter: prevMeter });
+      prevMeter = k;
+    }
+    if (items.length < 50) { say('Tableau RV2 incomplet (' + items.length + ' compteurs) : alignement annulé, rien modifié.', 'error'); return; }
+    if (!confirm('Smart RV 2 = référence de l\'inventaire en cours.\n\n' +
+      '• ' + read + ' compteur(s) lus dans RV2 : leur nouvel index sera copié dans Releve Clavier (valeurs différentes remplacées).\n' +
+      '• Tous les autres « Nouvel index » de Releve Clavier seront VIDÉS.\n\n' +
+      'Une copie complète de Releve Clavier est faite d\'abord (Documents/Releve/Sauvegardes). Continuer ?')) return;
+    busy = true;
+    try {
+      say('Alignement en cours… ne quittez pas l\'application.', 'info');
+      var r = await P.syncTable({ items: items, cycle: cycleNow(), mirror: true });
+      if (!r || r.error || r.refused || !(r.count > 0)) { say('Alignement refusé ou Releve Clavier indisponible : rien n\'a été modifié.', 'error'); return; }
+      var sent = {};
+      for (i = 0; i < allMetersData.length; i++) { m = allMetersData[i]; if (m && m.meter != null && String(m.meter).trim() !== '') sent[String(m.meter)] = tsig(m); }
+      save(TSENT, sent);
+      var cyc = cycleNow(); if (cyc) save('kb_cycle_sent', { c: cyc });
+      say('Releve Clavier aligné sur RV2 : ' + (r.aligned || 0) + ' index copiés/corrigés, ' + (r.cleared || 0) + ' vidés. Copie de sauvegarde faite.', 'success');
+    } catch (e) {
+      say('Alignement impossible : rien n\'a été confirmé.', 'error');
+    } finally { busy = false; }
+  }
+  window.kbAlignNow = alignNow;
+  function alignRow() {
+    var pg = document.getElementById('recordsPage'); if (!pg) return;
+    var box = pg.querySelector('.v288-new'); if (!box || box.querySelector('#kbAlignRow')) return;
+    var b = document.createElement('button'); b.type = 'button'; b.id = 'kbAlignRow'; b.className = 'v288-row';
+    b.innerHTML = '<span class="v288-ic"><svg viewBox="0 0 24 24"><path d="M4 12h16M14 6l6 6-6 6"/></svg></span><span class="v288-row-t"><b>Aligner Releve Clavier sur RV2</b><small>RV2 = référence : mêmes nouveaux index</small></span><svg class="v288-chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>';
+    b.addEventListener('click', alignNow);
+    var z = box.querySelector('#v427Row'); if (z && z.parentNode) z.parentNode.insertBefore(b, z.nextSibling); else box.appendChild(b);
+  }
+  function alignInit() { alignRow(); setTimeout(alignRow, 900); setTimeout(alignRow, 2500); }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', alignInit); else alignInit();
+  var _rr = window.renderRecordsList; if (typeof _rr === 'function' && !_rr.__kba) { var _w = function () { var x = _rr.apply(this, arguments); try { alignRow(); } catch (e) {} return x; }; _w.__kba = 1; window.renderRecordsList = _w; }
   window.kbSyncPhotos = sync;
   // apres une prise de photo
   function wrapCapture() {
