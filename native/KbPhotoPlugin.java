@@ -166,4 +166,22 @@ public class KbPhotoPlugin extends Plugin {
         o.put("ok", ok);
         call.resolve(o);
     }
+
+    /** Masque le clavier systeme (lettres) : utilise quand le champ Index et son clavier numerique integre sont actifs. */
+    @PluginMethod
+    public void hideKeyboard(PluginCall call) {
+        try {
+            getActivity().runOnUiThread(() -> {
+                try {
+                    android.view.View v = getBridge().getWebView();
+                    android.view.inputmethod.InputMethodManager imm = (android.view.inputmethod.InputMethodManager)
+                            getContext().getSystemService(android.content.Context.INPUT_METHOD_SERVICE);
+                    if (imm != null && v != null) imm.hideSoftInputFromWindow(v.getWindowToken(), 0);
+                } catch (Throwable ignored) {
+                }
+            });
+        } catch (Throwable ignored) {
+        }
+        call.resolve();
+    }
 }
