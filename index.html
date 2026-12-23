@@ -12227,7 +12227,7 @@ html body.v176-hide-prev.v176-hide-prev #entryPage .entry-previous-box{display:n
    Bouton « Vérifier les mises à jour » dans le menu de la tournée. */
 (function(){
   var busy=false;
-  var BUILD_CODE='V435-AJOUT-INTELLIGENT-2026-12-23'; // change ce texte à chaque nouvelle version envoyée, pour vérifier visuellement qu'elle est bien chargée
+  var BUILD_CODE='V436-FUSION-DOUBLONS-2026-12-23'; // change ce texte à chaque nouvelle version envoyée, pour vérifier visuellement qu'elle est bien chargée
   function say(m,t){ try{ showToast(m,t||'info'); }catch(_){ } }
   window.v210CheckUpdate=function(){
     if(busy) return;
@@ -16432,6 +16432,139 @@ body.skp-open #entryPage{padding-bottom:calc(var(--skp-h,260px) + 80px);}
 })();
 </script>
 
+<script id="v436-dedup">
+/* V436 — « Fusionner les doublons » : un compteur LU mais sans nom/adresse (tapé à la main, numéro approchant) est rapproché
+   de son compteur d'origine NON LU ; infos reprises, original supprimé. Rien n'est fait sans la validation de l'utilisateur. */
+(function(){
+  'use strict';
+  function norm(s){ return String(s == null ? '' : s).toUpperCase().replace(/[^A-Z0-9]/g, ''); }
+  function lev(a, b){
+    if (a === b) return 0; var m = a.length, n = b.length; if (!m) return n; if (!n) return m;
+    var p = [], i, j; for (j = 0; j <= n; j++) p[j] = j;
+    for (i = 1; i <= m; i++){ var c = [i]; for (j = 1; j <= n; j++) c[j] = Math.min(p[j]+1, c[j-1]+1, p[j-1] + (a[i-1] === b[j-1] ? 0 : 1)); p = c; }
+    return p[n];
+  }
+  function pool(){ try { return (typeof allMetersData !== 'undefined' && Array.isArray(allMetersData)) ? allMetersData : []; } catch(_) { return []; } }
+  function hasData(m){ return !!(String(m.name || '').trim() || String(m.address || '').trim()); }
+  function isRead(m){ return m && m.current !== '' && m.current != null && (m.read === true || m.readAt); }
+  function isOpen(m){ return m && !m.added && !isRead(m) && (!m.anomaly || m.anomaly === 'RAS') && !m.photo; }
+  function score(q, c, sameTour){
+    if (!q || !c) return 0;
+    if (q === c) return 100;
+    if (q.length >= 10 && c.length >= 10){
+      if (c.indexOf(q) >= 0 || q.indexOf(c) >= 0) return 80;
+      if (sameTour && lev(q, c) === 1) return 62;     // un seul chiffre en trop ou manquant, même tournée (un chiffre remplacé n'est accepté que si aucun autre compteur de la tournée ne ressemble à ce numéro : voir pairs())
+    }
+    return 0;
+  }
+  function pairs(){
+    var arr = pool(), opens = arr.filter(function(m){ return isOpen(m) && hasData(m); }), used = new Set(), out = [];
+    arr.forEach(function(m){
+      if (!m || !isRead(m) || hasData(m)) return;
+      var q = norm(m.meter), best = null, bs = 0, tie = false;
+      opens.forEach(function(o){
+        if (used.has(o) || o.type !== m.type) return;
+        var s = score(q, norm(o.meter), String(o.tour || '') === String(m.tour || '')); if (s <= 0) return;
+        if (s > bs){ bs = s; best = o; tie = false; } else if (s === bs) tie = true;
+      });
+      if (best && !tie){
+        var sub = norm(best.meter).length === q.length && norm(best.meter) !== q && bs < 80;
+        if (sub){
+          var near = 0;
+          arr.forEach(function(x){ if (x && x !== m && x !== best && x.tour === m.tour && x.type === m.type){ var c2 = norm(x.meter); if (c2.length === q.length && lev(q, c2) <= 1) near++; } });
+          if (near > 0) return;   // numéro ambigu : plusieurs compteurs voisins -> on ne touche pas
+        }
+        used.add(best); out.push({ read: m, orig: best, s: bs });
+      }
+    });
+    return out;
+  }
+  window.v436Pairs = pairs;
+
+  async function apply(list){
+    var arr = pool();
+    try { if (window.SRPAutoFile && SRPAutoFile.save) await SRPAutoFile.save({}); } catch(_){}
+    var done = 0;
+    for (var k = 0; k < list.length; k++){
+      var r = list[k].read, o = list[k].orig;
+      if (arr.indexOf(r) < 0 || arr.indexOf(o) < 0 || !isOpen(o)) continue;
+      var oldIds = [meterDBId(r), meterDBId(o)];
+      var oldMeter = r.meter;
+      r.meter = o.meter;
+      if (!r.contract) r.contract = o.contract || '';
+      r.name = o.name || ''; r.address = o.address || '';
+      if (!r.phone && o.phone) r.phone = o.phone;
+      ['numeroClient','clientNumber','numClient','role'].forEach(function(f){ if (!r[f] && o[f]) r[f] = o[f]; });
+      if (o.tour) r.tour = o.tour;
+      if ((r.prev === '' || r.prev == null) && o.prev !== '' && o.prev != null) r.prev = o.prev;
+      if (o.history && !r.history) r.history = o.history;
+      r.fusionDe = String(oldMeter);
+      arr.splice(arr.indexOf(o), 1);
+      list[k].oldIds = oldIds; list[k].newId = meterDBId(r);
+      done++;
+    }
+    try { arr.forEach(function(x, i){ if (x) x.sortIndex = i; }); } catch(_){}
+    try {
+      var db = await openDataDB();
+      await new Promise(function(res){
+        var tx = db.transaction(STORE_METER, 'readwrite'), st = tx.objectStore(STORE_METER);
+        list.forEach(function(p){ (p.oldIds || []).forEach(function(id){ if (id !== p.newId) st.delete(id); }); });
+        tx.oncomplete = function(){ res(true); }; tx.onabort = tx.onerror = function(){ res(false); };
+      });
+    } catch(_){}
+    try { await v231PersistOrder(); } catch(_){}
+    try { dataVersion++; filterCache = { version: 0, eau: null, elec: null }; } catch(_){}
+    try { updateCounts(); } catch(_){}
+    try { if (typeof applyFilterAndSearch === 'function') applyFilterAndSearch(); } catch(_){}
+    try { if (typeof renderCurrentMeter === 'function') renderCurrentMeter(); } catch(_){}
+    try { showToast(done + ' doublon(s) fusionné(s).', 'success'); } catch(_){}
+    return done;
+  }
+  window.v436Apply = apply;
+
+  function esc(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+  function open(){
+    var list = pairs(), old = document.getElementById('v436'); if (old) old.remove();
+    var o = document.createElement('div'); o.id = 'v436';
+    o.style.cssText = 'position:fixed;inset:0;z-index:2000000;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:12px;font-family:inherit';
+    var rows = list.length ? list.map(function(p, i){
+      return '<label style="display:block;border:1.5px solid #e2e8f0;border-radius:12px;padding:8px 10px;margin-bottom:8px;font-size:12px;color:#0b1220;background:#fff">'
+        + '<input type="checkbox" data-i="' + i + '" checked style="margin-right:6px">'
+        + '<b style="font-family:monospace">' + esc(p.read.meter) + '</b> (lu : ' + esc(p.read.current) + ') ⟶ <b style="font-family:monospace">' + esc(p.orig.meter) + '</b><br>'
+        + '<span style="color:#475569">' + esc(p.orig.name) + ' · ' + esc(p.orig.address) + '</span></label>';
+    }).join('') : '<div style="padding:14px;text-align:center;color:#475569;font-size:13px">Aucun doublon trouvé.</div>';
+    o.innerHTML = '<div style="background:#f8fafc;border-radius:16px;max-width:420px;width:100%;max-height:88vh;display:flex;flex-direction:column;padding:14px">'
+      + '<div style="font-weight:900;font-size:16px;color:#0f3d4a;margin-bottom:4px">Fusionner les doublons</div>'
+      + '<div style="font-size:11px;color:#64748b;margin-bottom:8px">Le compteur lu garde sa lecture, sa photo et sa place ; il reprend le numéro, le nom, l’adresse et le contrat de l’original non lu, qui est supprimé. Décochez ce qui n’est pas le même compteur.</div>'
+      + '<div style="overflow:auto;flex:1">' + rows + '</div>'
+      + '<div style="display:flex;gap:8px;margin-top:8px"><button type="button" id="v436x" style="flex:1;height:42px;border:0;border-radius:12px;background:#e2e8f0;font-weight:800">Fermer</button>'
+      + (list.length ? '<button type="button" id="v436ok" style="flex:1;height:42px;border:0;border-radius:12px;background:#16a34a;color:#fff;font-weight:900">Fusionner</button>' : '') + '</div></div>';
+    document.body.appendChild(o);
+    o.querySelector('#v436x').onclick = function(){ o.remove(); };
+    var ok = o.querySelector('#v436ok');
+    if (ok) ok.onclick = async function(){
+      ok.disabled = true;
+      var chosen = []; o.querySelectorAll('input[data-i]').forEach(function(c){ if (c.checked) chosen.push(list[+c.getAttribute('data-i')]); });
+      await apply(chosen); o.remove();
+    };
+  }
+  window.v436Dedup = open;
+
+  function row(){
+    var pg = document.getElementById('recordsPage'); if (!pg) return;
+    var box = pg.querySelector('.v288-new'); if (!box || box.querySelector('#v436Row')) return;
+    var b = document.createElement('button'); b.type = 'button'; b.id = 'v436Row'; b.className = 'v288-row';
+    b.innerHTML = '<span class="v288-ic"><svg viewBox="0 0 24 24"><path d="M8 7h8M8 12h8M8 17h5"/><rect x="4" y="3.5" width="16" height="17" rx="2.5"/></svg></span><span class="v288-row-t"><b>Fusionner les doublons</b><small>Compteur lu sans nom ⟶ son original non lu</small></span>';
+    b.addEventListener('click', open);
+    var z = box.querySelector('#v433Row') || box.querySelector('#v427Row');
+    if (z && z.parentNode) z.parentNode.insertBefore(b, z); else box.appendChild(b);
+  }
+  function init(){ row(); setTimeout(row, 1100); setTimeout(row, 2800); }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
+  var _r = window.renderRecordsList;
+  if (typeof _r === 'function' && !_r.__v436){ var w = function(){ var x = _r.apply(this, arguments); try { row(); } catch(_){} return x; }; w.__v436 = 1; window.renderRecordsList = w; }
+})();
+</script>
 <script id="v435-smartadd">
 /* V435 — Ajout intelligent : en tapant un N° compteur (même incomplet / avec une faute), propose les compteurs NON LUS de la base
    les plus proches ; un appui remplit contrat, nom, adresse, ancien index, et l'ajout REMPLACE l'original non lu (pas de doublon). */
