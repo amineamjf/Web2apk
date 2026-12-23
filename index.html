@@ -12227,7 +12227,7 @@ html body.v176-hide-prev.v176-hide-prev #entryPage .entry-previous-box{display:n
    Bouton « Vérifier les mises à jour » dans le menu de la tournée. */
 (function(){
   var busy=false;
-  var BUILD_CODE='V434-CLAVIER-NUM-SEUL-2026-12-21'; // change ce texte à chaque nouvelle version envoyée, pour vérifier visuellement qu'elle est bien chargée
+  var BUILD_CODE='V435-AJOUT-INTELLIGENT-2026-12-23'; // change ce texte à chaque nouvelle version envoyée, pour vérifier visuellement qu'elle est bien chargée
   function say(m,t){ try{ showToast(m,t||'info'); }catch(_){ } }
   window.v210CheckUpdate=function(){
     if(busy) return;
@@ -16432,6 +16432,160 @@ body.skp-open #entryPage{padding-bottom:calc(var(--skp-h,260px) + 80px);}
 })();
 </script>
 
+<script id="v435-smartadd">
+/* V435 — Ajout intelligent : en tapant un N° compteur (même incomplet / avec une faute), propose les compteurs NON LUS de la base
+   les plus proches ; un appui remplit contrat, nom, adresse, ancien index, et l'ajout REMPLACE l'original non lu (pas de doublon). */
+(function(){
+  'use strict';
+  var sel = null, sugBox = null, busy = false;
+  function $(id){ return document.getElementById(id); }
+  function norm(s){ return String(s == null ? '' : s).toUpperCase().replace(/[^A-Z0-9]/g, ''); }
+  function lev(a, b){
+    if (a === b) return 0;
+    var m = a.length, n = b.length; if (!m) return n; if (!n) return m;
+    var p = [], i, j;
+    for (j = 0; j <= n; j++) p[j] = j;
+    for (i = 1; i <= m; i++){
+      var c = [i];
+      for (j = 1; j <= n; j++) c[j] = Math.min(p[j] + 1, c[j-1] + 1, p[j-1] + (a[i-1] === b[j-1] ? 0 : 1));
+      p = c;
+    }
+    return p[n];
+  }
+  function pool(){ try { return (typeof allMetersData !== 'undefined' && Array.isArray(allMetersData)) ? allMetersData : []; } catch(_) { return []; } }
+  function isOpen(m){
+    return m && !m.added && !m.read && (m.current === '' || m.current == null) && (!m.anomaly || m.anomaly === 'RAS') && !m.photo;
+  }
+  function find(){
+    var q = norm(($('newMeter') || {}).value), ct = norm(($('newContract') || {}).value);
+    var type = ($('newType') || {}).value;
+    if (q.length < 3 && ct.length < 3) return [];
+    var out = [];
+    pool().forEach(function(m){
+      if (!isOpen(m)) return;
+      if (type && m.type && m.type !== type) return;
+      var c = norm(m.meter), s = 0;
+      if (q.length >= 3 && c){
+        if (c === q) s = 100;
+        else if (c.indexOf(q) >= 0) s = 85 - Math.min(30, c.length - q.length);
+        else if (q.indexOf(c) >= 0 && c.length >= 6) s = 70;
+        else if (q.length >= 6 && c.length >= 6){
+          var d = lev(q, c);
+          if (d <= 2 && d < q.length / 3) s = 62 - d * 10;
+        }
+      }
+      if (ct.length >= 3 && norm(m.contract) === ct) s = Math.max(s, 90);
+      if (s > 0) out.push({ m: m, s: s });
+    });
+    out.sort(function(a, b){ return b.s - a.s; });
+    return out.slice(0, 4);
+  }
+  function box(){
+    if (sugBox && document.body.contains(sugBox)) return sugBox;
+    var anchor = $('newMeter'); if (!anchor) return null;
+    sugBox = document.createElement('div');
+    sugBox.id = 'v435Sug';
+    sugBox.style.cssText = 'margin:4px 0 6px;display:none;font-family:inherit';
+    anchor.parentNode.insertBefore(sugBox, anchor.nextSibling);
+    return sugBox;
+  }
+  function esc(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+  function render(){
+    var b = box(); if (!b) return;
+    if (sel){
+      b.style.display = 'block';
+      b.innerHTML = '<div style="background:#dcfce7;border:1.5px solid #16a34a;border-radius:10px;padding:7px 9px;font-size:12px;font-weight:800;color:#14532d;display:flex;align-items:center;gap:8px">'
+        + '<span style="flex:1">✓ Remplacera le compteur non lu <b>' + esc(sel.meter) + '</b> (' + esc(sel.name || '—') + ')</span>'
+        + '<button type="button" data-v435="cancel" style="border:0;background:#fff;border-radius:8px;padding:4px 8px;font-weight:900;color:#991b1b">Annuler</button></div>';
+      return;
+    }
+    var list = find();
+    if (!list.length){ b.style.display = 'none'; b.innerHTML = ''; return; }
+    b.style.display = 'block';
+    b.innerHTML = '<div style="font-size:11px;font-weight:800;color:#0f3d4a;margin-bottom:3px">Compteurs proches non lus — appuyez pour remplir :</div>'
+      + list.map(function(x, i){
+        var m = x.m;
+        return '<button type="button" data-v435="' + i + '" style="display:block;width:100%;text-align:left;margin:0 0 4px;background:#fff7d6;border:1.5px solid #f5b301;border-radius:10px;padding:6px 9px;font-size:12px;color:#0b1220">'
+          + '<b style="font-family:monospace">' + esc(m.meter) + '</b> <span style="color:#64748b">· ' + esc(m.tour || '') + '</span><br>'
+          + esc(m.name || '—') + ' · ' + esc(m.address || '—') + '</button>';
+      }).join('');
+    b._list = list;
+  }
+  function choose(m){
+    sel = m;
+    var set = function(id, v){ var e = $(id); if (e) e.value = v; };
+    set('newMeter', m.meter == null ? '' : m.meter);
+    set('newContract', m.contract || '');
+    set('newName', m.name || '');
+    set('newAddress', m.address || '');
+    var pv = (m.prev === '' || m.prev == null) ? '' : String(m.prev);
+    set('newPrevIndex', pv);
+    render();
+  }
+  document.addEventListener('click', function(e){
+    var t = e.target && e.target.closest ? e.target.closest('[data-v435]') : null;
+    if (!t) return;
+    e.preventDefault();
+    var k = t.getAttribute('data-v435');
+    if (k === 'cancel'){ sel = null; render(); return; }
+    var b = box(); var it = b && b._list && b._list[+k];
+    if (it) choose(it.m);
+  }, true);
+  document.addEventListener('input', function(e){
+    var id = e.target && e.target.id;
+    if (id === 'newMeter' || id === 'newContract'){
+      if (sel && id === 'newMeter' && String(e.target.value) !== String(sel.meter)) sel = null;
+      render();
+    }
+  }, true);
+  document.addEventListener('change', function(e){ if (e.target && e.target.id === 'newType'){ sel = null; render(); } }, true);
+  var _close = window.closeNewMeterModal;
+  if (typeof _close === 'function'){
+    window.closeNewMeterModal = function(){ sel = null; try { if (sugBox) { sugBox.style.display = 'none'; sugBox.innerHTML = ''; } } catch(_){} return _close.apply(this, arguments); };
+  }
+  var _open = window.openNewMeterModal;
+  if (typeof _open === 'function'){
+    window.openNewMeterModal = function(){ sel = null; var r = _open.apply(this, arguments); try { render(); } catch(_){} return r; };
+  }
+  var _add = window.addNewMeterSubmit;
+  if (typeof _add === 'function'){
+    window.addNewMeterSubmit = async function(){
+      if (busy) return;
+      var pick = sel;
+      if (!pick || pool().indexOf(pick) < 0) return _add.apply(this, arguments);
+      busy = true;
+      var realMeter = pick.meter, tmp = '__V435__' + String(realMeter);
+      try {
+        pick.meter = tmp;                       // évite l'alerte « existe déjà » et garde l'original en place pendant l'ajout
+        var before = pool().length;
+        await _add.apply(this, arguments);
+        var added = pool().some(function(x){ return x && x !== pick && x.added && x.meter === realMeter && x.type === pick.type; });
+        if (!added){ pick.meter = realMeter; return; }   // ajout annulé/refusé : on ne touche à rien
+        var arr = pool(), i = arr.indexOf(pick);
+        var tmpId = meterDBId(pick);
+        if (i >= 0) arr.splice(i, 1);
+        try { arr.forEach(function(x, k){ if (x) x.sortIndex = k; }); } catch(_){}
+        try {
+          var db = await openDataDB();
+          await new Promise(function(res){
+            var tx = db.transaction(STORE_METER, 'readwrite');
+            tx.objectStore(STORE_METER).delete(tmpId);
+            tx.oncomplete = function(){ res(true); }; tx.onabort = tx.onerror = function(){ res(false); };
+          });
+        } catch(_){}
+        try { await v231PersistOrder(); } catch(_){}
+        try { dataVersion++; filterCache = { version: 0, eau: null, elec: null }; } catch(_){}
+        try { var cur = filteredMeters[currentIndex]; if (typeof v231Rebuild === 'function') v231Rebuild(cur); } catch(_){}
+        try { updateCounts(); } catch(_){}
+        try { showToast('Compteur ' + realMeter + ' : infos reprises, original non lu remplacé.', 'success'); } catch(_){}
+      } finally {
+        if (pool().indexOf(pick) >= 0 && String(pick.meter) === tmp) pick.meter = realMeter;
+        sel = null; busy = false;
+      }
+    };
+  }
+})();
+</script>
 <script id="v434-nokb">
 /* V434 — Écran Saisie : le clavier système (lettres) ne doit JAMAIS apparaître au-dessus du clavier numérique intégré.
    Tant que le champ Index est actif : inputmode = none maintenu, et le clavier système est masqué (natif). Les champs de recherche

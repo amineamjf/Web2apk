@@ -2,7 +2,7 @@
    - Pré-cache l'app + les 5 bibliothèques CDN au premier lancement EN LIGNE.
    - Ensuite tout fonctionne sans connexion (cache d'abord).
    - Mise à jour MANUELLE uniquement : bouton « Vérifier les mises à jour » (message CHECK_FOR_UPDATE). */
-const CACHE = 'smartrv-cache-v62';
+const CACHE = 'smartrv-cache-v63';
 // Dans l'APK (Capacitor), les fichiers de l'app sont locaux : on les lit TOUJOURS en premier depuis l'APK,
 // sinon une mise à jour installée par-dessus l'ancienne version resterait bloquée sur l'ancien index.html en cache.
 const NATIVE = self.location.hostname === 'localhost';
