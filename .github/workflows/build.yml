@@ -2,7 +2,7 @@ name: Build APK
 
 on:
   push:
-    branches: [main, master, v157-archive-cycle]
+    branches: [main, master, v157-archive-cycle, v157-on-merge-bridge]
   workflow_dispatch:
 
 jobs:
